@@ -1,0 +1,29 @@
+# Flutter/Dart/Pub stuff
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+ios/Flutter/.last_build_id
+
+# IntelliJ / Android Studio
+*.iml
+.idea/
+.vscode/
+
+# Xcode
+ios/Runner.xcodeproj/project.xcworkspace/
+ios/Runner.xcworkspace/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+
+# Android
+android/.gradle/
+android/local.properties
+android/app/google-services.json
+android/key.properties
+
+# Misc
+.DS_Store
+*.log
