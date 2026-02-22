@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,16 +9,12 @@ import 'screens/login_screen.dart';
 import 'screens/new_user_screen.dart';
 import 'screens/main_shell.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-    print('[Main] Firebase initialized successfully.');
-  } catch (e) {
-    print('[Main] Firebase initialization failed: $e');
-  }
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
 
   runApp(const KennelPaxApp());
 }
@@ -33,7 +30,6 @@ class KennelPaxApp extends StatelessWidget {
       theme: ThemeData(
         primarySwatch: Colors.teal,
         scaffoldBackgroundColor: const Color(0xFFF5F5F5),
-        useMaterial3: false,
       ),
       home: const AuthGate(),
     );
@@ -56,12 +52,7 @@ class AuthGate extends StatelessWidget {
 
         final user = snapshot.data;
 
-        if (user == null) {
-          return const LoginScreen();
-        }
-
-        if (!user.emailVerified) {
-          FirebaseAuth.instance.signOut();
+        if (user == null || !user.emailVerified) {
           return const LoginScreen();
         }
 
@@ -69,53 +60,21 @@ class AuthGate extends StatelessWidget {
           future: FirebaseFirestore.instance
               .collection('users')
               .doc(user.uid)
+              .collection('profile')
+              .doc('info')
               .get(),
-          builder: (context, userSnapshot) {
-            if (userSnapshot.connectionState == ConnectionState.waiting) {
+          builder: (context, profileSnapshot) {
+            if (profileSnapshot.connectionState == ConnectionState.waiting) {
               return const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               );
             }
 
-            if (userSnapshot.hasError) {
-              return Scaffold(
-                body: Center(
-                  child: Text('Error loading user: ${userSnapshot.error}'),
-                ),
-              );
+            if (!profileSnapshot.hasData || !profileSnapshot.data!.exists) {
+              return const NewUserScreen();
             }
 
-            return FutureBuilder<DocumentSnapshot>(
-              future: FirebaseFirestore.instance
-                  .collection('users')
-                  .doc(user.uid)
-                  .collection('profile')
-                  .doc('info')
-                  .get(),
-              builder: (context, profileSnapshot) {
-                if (profileSnapshot.connectionState == ConnectionState.waiting) {
-                  return const Scaffold(
-                    body: Center(child: CircularProgressIndicator()),
-                  );
-                }
-
-                if (profileSnapshot.hasError) {
-                  return Scaffold(
-                    body: Center(
-                      child: Text(
-                        'Error loading profile: ${profileSnapshot.error}',
-                      ),
-                    ),
-                  );
-                }
-
-                if (!profileSnapshot.data!.exists) {
-                  return NewUserScreen();
-                }
-
-                return MainShell();
-              },
-            );
+            return const MainShell();
           },
         );
       },

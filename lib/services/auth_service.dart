@@ -1,9 +1,7 @@
-import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-/// Web-safe AuthService for KennelPax
-/// Registration flow works on Flutter Web without blocking on email sending
+/// AuthService for KennelPax
 class AuthService {
   static final AuthService _instance = AuthService._internal();
   factory AuthService() => _instance;
@@ -12,124 +10,114 @@ class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  // ================== REGISTRATION (CODE-BASED) ==================
-
-  // Generate random 5-character code
-  String _generateRandomCode(int length) {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    final rand = Random.secure();
-    return List.generate(length, (_) => chars[rand.nextInt(chars.length)]).join();
-  }
-
-  /// Mocked email sending for Web (non-blocking)
-  Future<void> _sendVerificationEmailWithCode(String toEmail, String code) async {
-    // Web-safe: just print to console instead of sending email
-    print('[AuthService] (Web) Sending verification code "$code" to $toEmail');
-    await Future.delayed(const Duration(milliseconds: 100)); // simulate async
-  }
-
-  // Non-blocking wrapper
-  Future<void> _safeSendVerificationEmailWithCode(String email, String code) async {
-    try {
-      await _sendVerificationEmailWithCode(email, code).timeout(const Duration(seconds: 5));
-    } catch (e) {
-      print('[AuthService] WARNING: Failed to send verification email (non-blocking): $e');
-    }
-  }
-
   /// Register a new user
   Future<String?> registerUser(String email, String password) async {
     print('[AuthService] registerUser START for $email');
 
     try {
-      // STEP 1: Create user in Firebase Auth
-      final cred = await _auth.createUserWithEmailAndPassword(email: email, password: password);
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
       final user = cred.user;
-      if (user == null) return "Failed to create user.";
+      if (user == null) {
+        return "Failed to create user.";
+      }
 
-      // STEP 2: Create Firestore user doc
-      await _firestore.collection('users').doc(user.uid).set({
-        'email': email,
-        'verified': false,
-      }, SetOptions(merge: true));
+      // Send verification email (do not fail registration if this throws)
+      try {
+        await user.sendEmailVerification();
+        print('[AuthService] Email verification sent to $email');
+      } catch (e) {
+        print('[AuthService] Failed to send verification email: $e');
+      }
 
-      // STEP 3: Generate 5-character registration code
-      final code = _generateRandomCode(5);
-
-      // STEP 4: Store the code in Firestore
-      await _firestore.collection('verification_codes').doc('$email-register').set({
-        'code': code,
-        'type': 'register',
-        'timestamp': FieldValue.serverTimestamp(),
-      });
-
-      // STEP 5: Send code via mocked Web email
-      _safeSendVerificationEmailWithCode(email, code);
-
-      // STEP 6: Send Firebase email verification link as backup
-      await user.sendEmailVerification();
+      // Create Firestore user document
+      await _firestore.collection('users').doc(user.uid).set(
+        {
+          'email': email,
+          'createdAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
 
       print('[AuthService] registerUser SUCCESS for $email');
-      return null; // success
+      return null; // ✅ success
     } on FirebaseAuthException catch (e) {
       print('[AuthService] FirebaseAuthException: ${e.code}, ${e.message}');
-      return e.message;
+
+      switch (e.code) {
+        case 'email-already-in-use':
+          return "This email is already registered.";
+        case 'invalid-email':
+          return "Invalid email format.";
+        case 'weak-password':
+          return "Password must be at least 6 characters.";
+        default:
+          return "Registration failed. Please try again.";
+      }
     } catch (e) {
-      print('[AuthService] Unknown exception: $e');
-      return e.toString();
+      print('[AuthService] Unknown exception in registerUser: $e');
+      return "Registration failed. Please try again.";
     }
-  }
-
-  /// Verify the 5-character registration code
-  Future<bool> verifyRegisterCode(String email, String code) async {
-    final doc = await _firestore.collection('verification_codes').doc('$email-register').get();
-    if (!doc.exists || doc.data() == null) return false;
-
-    final data = doc.data()!;
-    if (data['type'] != 'register' || data['code'] != code) return false;
-
-    print('[AuthService] verifyRegisterCode SUCCESS for $email');
-    return true;
-  }
-
-  /// Mark user as verified in Firestore
-  Future<void> markEmailVerified() async {
-    final user = _auth.currentUser;
-    if (user == null) return;
-
-    await _firestore.collection('users').doc(user.uid).set({
-      'verified': true,
-    }, SetOptions(merge: true));
-
-    print('[AuthService] markEmailVerified done for uid=${user.uid}');
   }
 
   /// Login user
   Future<String?> loginUser(String email, String password) async {
-    try {
-      final cred = await _auth.signInWithEmailAndPassword(email: email, password: password);
-      final user = cred.user;
-      if (user == null) return "Login failed.";
+    print('[AuthService] loginUser START for $email');
 
-      // Check Firestore verified flag
-      final userDoc = await _firestore.collection('users').doc(user.uid).get();
-      final isVerified = (userDoc.data()?['verified'] as bool?) ?? false;
-      if (!isVerified) {
+    try {
+      final cred = await _auth.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      final user = cred.user;
+      if (user == null) return "Login failed. Please try again.";
+
+      // Refresh verification state
+      await user.reload();
+      final refreshedUser = _auth.currentUser;
+
+      if (refreshedUser == null) return "Login failed. Please try again.";
+
+      // 🚫 Block unverified emails
+      if (!refreshedUser.emailVerified) {
         await _auth.signOut();
-        return "Email not verified. Enter the 5-character code to complete registration.";
+        print('[AuthService] loginUser: email not verified for $email');
+        return "Email not verified. Please check your spam message.";
       }
 
-      // Ensure Firestore has correct verified flag
-      await _firestore.collection('users').doc(user.uid).set({
-        'email': email,
-        'verified': true,
-      }, SetOptions(merge: true));
+      // Ensure Firestore doc exists
+      await _firestore.collection('users').doc(refreshedUser.uid).set(
+        {'email': email},
+        SetOptions(merge: true),
+      );
 
-      return null; // success
+      print('[AuthService] loginUser SUCCESS for $email');
+      return null;
     } on FirebaseAuthException catch (e) {
-      return e.message;
+      print('[AuthService] FirebaseAuthException: ${e.code}, ${e.message}');
+
+      // 🔧 Custom friendly error messages
+      switch (e.code) {
+        case 'user-not-found':
+          return "Incorrect Email and Password!";
+        case 'wrong-password':
+          return "Incorrect Password!";
+        case 'invalid-email':
+          return "Invalid email format.";
+        case 'user-disabled':
+          return "This account has been disabled.";
+        case 'too-many-requests':
+          return "Too many attempts. Please try again later.";
+        default:
+          return "Incorrect Email and Password!";
+      }
     } catch (e) {
-      return e.toString();
+      print('[AuthService] Unknown exception in loginUser: $e');
+      return "Login failed. Please try again.";
     }
   }
 
@@ -138,18 +126,25 @@ class AuthService {
     await _auth.signOut();
   }
 
-  /// Forgot password (Web-safe)
+  /// Forgot password
   Future<String?> sendForgotPasswordEmail(String email) async {
     try {
       await _auth.sendPasswordResetEmail(email: email);
       print('[AuthService] sendForgotPasswordEmail success for $email');
-      return null; // success
+      return null;
     } on FirebaseAuthException catch (e) {
       print('[AuthService] FirebaseAuthException: ${e.code}, ${e.message}');
-      return e.message;
+      switch (e.code) {
+        case 'user-not-found':
+          return "No account found with this email.";
+        case 'invalid-email':
+          return "Invalid email format.";
+        default:
+          return "Failed to send reset email.";
+      }
     } catch (e) {
       print('[AuthService] Unknown exception: $e');
-      return e.toString();
+      return "Failed to send reset email.";
     }
   }
 }

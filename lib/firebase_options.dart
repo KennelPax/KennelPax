@@ -48,6 +48,7 @@ class DefaultFirebaseOptions {
     authDomain: 'kennelpax-8870a.firebaseapp.com',
     storageBucket: 'kennelpax-8870a.firebasestorage.app',
     measurementId: 'G-JLTTEKRM1Z',
+    databaseURL: "https://kennelpax-8870a-default-rtdb.asia-southeast1.firebasedatabase.app",
   );
 
   static const FirebaseOptions android = FirebaseOptions(

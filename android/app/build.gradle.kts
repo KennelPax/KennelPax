@@ -10,21 +10,26 @@ plugins {
 android {
     namespace = "com.example.kennelpax"
 
-    // These come from the Flutter Gradle plugin's extension
-    compileSdk = flutter.compileSdkVersion
+    // 🔒 LOCK SDK versions for Android 13–14 compatibility
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     defaultConfig {
         applicationId = "com.example.kennelpax"
+
+        // ✅ Compatible with Android 13 & 14+
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 36
+
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
     compileOptions {
+        // ✅ REQUIRED for flutter_local_notifications & Java time APIs
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -33,17 +38,19 @@ android {
 
     buildTypes {
         getByName("debug") {
-            // Debug signing is handled by the Flutter plugin / AGP by default
             isDebuggable = true
         }
         getByName("release") {
-            // For now, just reuse the debug signing config so you can build an APK quickly.
-            // Later, you can define a proper release keystore.
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isShrinkResources = false
         }
     }
+}
+
+dependencies {
+    // ✅ REQUIRED desugaring library
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 }
 
 flutter {
